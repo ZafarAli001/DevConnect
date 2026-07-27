@@ -380,6 +380,6 @@ Distributed under the **MIT License**. See [`LICENSE`](./LICENSE) for full detai
 
 <div align="center">
 
-Built with ❤️ Zafar Ali · [⭐ Star us on GitHub](https://github.com/ZafarAli001/DevConnect)
+Built with ❤️ Gulam Zafar Ali · [⭐ Star us on GitHub](https://github.com/ZafarAli001/DevConnect)
 
 </div>
