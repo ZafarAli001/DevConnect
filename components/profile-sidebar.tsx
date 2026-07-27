@@ -1,5 +1,9 @@
-import { Star, GitFork, Users, FolderGit2, Award, Trophy, Code2, ExternalLink } from 'lucide-react'
+'use client'
+
+import { useEffect, useState } from 'react'
+import { Star, GitFork, Users, FolderGit2, Award, Trophy, Code2, ExternalLink, Globe } from 'lucide-react'
 import { profile, certifications } from '@/lib/data'
+import { getStoredIntegrations, ProfileIntegrations } from '@/components/profile-integrations-modal'
 
 function LinkedinMark({ className }: { className?: string }) {
   return (
@@ -17,19 +21,26 @@ function GithubMark({ className }: { className?: string }) {
   )
 }
 
-function XMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-    </svg>
-  )
-}
-
 function Card({ children }: { children: React.ReactNode }) {
   return <section className="rounded-3xl border border-border bg-card/50 p-5">{children}</section>
 }
 
 export function ProfileSidebar() {
+  const [integrations, setIntegrations] = useState<ProfileIntegrations>({})
+
+  useEffect(() => {
+    setIntegrations(getStoredIntegrations())
+    const handleUpdate = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (detail) setIntegrations(detail)
+    }
+    window.addEventListener('integrations:updated', handleUpdate)
+    return () => window.removeEventListener('integrations:updated', handleUpdate)
+  }, [])
+
+  const githubUser = integrations.github || profile.github.username
+  const leetcodeUser = integrations.leetcode
+
   return (
     <div className="flex flex-col gap-5">
       {/* GitHub stats */}
@@ -37,7 +48,7 @@ export function ProfileSidebar() {
         <div className="mb-4 flex items-center gap-2">
           <GithubMark className="size-4" />
           <h2 className="text-sm font-semibold">GitHub Stats</h2>
-          <span className="ml-auto text-xs text-muted-foreground">@{profile.github.username}</span>
+          <span className="ml-auto text-xs text-muted-foreground">@{githubUser}</span>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <StatTile icon={FolderGit2} value={profile.github.repos} label="Repositories" />
@@ -58,11 +69,24 @@ export function ProfileSidebar() {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">LeetCode</p>
               <p className="text-xs text-muted-foreground">
-                {profile.leetcode.solved} solved · {profile.leetcode.rank}
+                {leetcodeUser ? `@${leetcodeUser}` : `${profile.leetcode.solved} solved · ${profile.leetcode.rank}`}
               </p>
             </div>
             <span className="text-sm font-semibold text-amber-400">{profile.leetcode.rating}</span>
           </div>
+
+          {integrations.codeforces && (
+            <div className="flex items-center gap-3 rounded-2xl border border-border bg-background/60 p-3.5">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-purple-500/15 text-purple-400">
+                <Globe className="size-[18px]" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">Codeforces</p>
+                <p className="text-xs text-muted-foreground">@{integrations.codeforces}</p>
+              </div>
+              <span className="text-xs font-semibold text-purple-400">Specialist</span>
+            </div>
+          )}
 
           <div className="flex items-center gap-3 rounded-2xl border border-border bg-background/60 p-3.5">
             <span className="flex size-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
@@ -70,7 +94,9 @@ export function ProfileSidebar() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">HackerRank</p>
-              <p className="text-xs text-muted-foreground">{profile.hackerrank.rank}</p>
+              <p className="text-xs text-muted-foreground">
+                {integrations.hackerrank ? `@${integrations.hackerrank}` : profile.hackerrank.rank}
+              </p>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-400">
               <Star className="size-3 fill-emerald-400" />
@@ -135,27 +161,29 @@ export function ProfileSidebar() {
       <Card>
         <h2 className="mb-4 text-sm font-semibold">Connect</h2>
         <div className="flex flex-col gap-2">
-          {profile.socials.map((s) => {
-            const Icon =
-              s.kind === 'github'
-                ? GithubMark
-                : s.kind === 'linkedin'
-                  ? LinkedinMark
-                  : s.kind === 'x'
-                    ? XMark
-                    : ExternalLink
-            return (
-              <a
-                key={s.label}
-                href={s.href}
-                className="group flex items-center gap-3 rounded-2xl border border-border bg-background/60 p-3 transition-colors hover:border-primary/40 hover:bg-card"
-              >
-                <Icon className="size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
-                <span className="text-sm font-medium">{s.label}</span>
-                <span className="ml-auto text-xs text-muted-foreground">{s.handle}</span>
-              </a>
-            )
-          })}
+          <a
+            href={integrations.github ? `https://github.com/${integrations.github}` : '#'}
+            target="_blank"
+            rel="noreferrer"
+            className="group flex items-center gap-3 rounded-2xl border border-border bg-background/60 p-3 transition-colors hover:border-primary/40 hover:bg-card"
+          >
+            <GithubMark className="size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
+            <span className="text-sm font-medium">GitHub</span>
+            <span className="ml-auto text-xs text-muted-foreground">@{githubUser}</span>
+          </a>
+
+          {integrations.linkedin && (
+            <a
+              href={`https://linkedin.com/${integrations.linkedin}`}
+              target="_blank"
+              rel="noreferrer"
+              className="group flex items-center gap-3 rounded-2xl border border-border bg-background/60 p-3 transition-colors hover:border-primary/40 hover:bg-card"
+            >
+              <LinkedinMark className="size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
+              <span className="text-sm font-medium">LinkedIn</span>
+              <span className="ml-auto text-xs text-muted-foreground">{integrations.linkedin}</span>
+            </a>
+          )}
         </div>
       </Card>
     </div>

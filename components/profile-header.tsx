@@ -11,21 +11,27 @@ import {
   MoreHorizontal,
   Sparkles,
   Handshake,
+  Link,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { profile as defaultProfile } from '@/lib/data'
+import { UserAvatar } from '@/components/ui/user-avatar'
+import { ProfileIntegrationsModal } from '@/components/profile-integrations-modal'
 
 export function ProfileHeader({ user }: { user?: any }) {
   const [following, setFollowing] = useState(false)
+  const [isModalOpen, setIsModalOpen] = useState(false)
   const profile = user || defaultProfile
 
   return (
     <section className="overflow-hidden rounded-3xl border border-border bg-card/50">
+      <ProfileIntegrationsModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+
       {/* Cover */}
       <div className="relative h-40 sm:h-52">
         <img
-          src={profile.cover || '/placeholder.svg'}
+          src={profile.cover || '/placeholder.jpg'}
           alt=""
           className="size-full object-cover"
         />
@@ -35,12 +41,21 @@ export function ProfileHeader({ user }: { user?: any }) {
       <div className="px-5 pb-5 sm:px-6 sm:pb-6">
         {/* Avatar + actions row */}
         <div className="flex items-end justify-between">
-          <img
-            src={profile.avatar || '/placeholder.svg'}
-            alt={profile.name}
+          <UserAvatar
+            src={profile.avatar_url || profile.avatar}
+            name={profile.name}
+            username={profile.username}
             className="-mt-12 size-24 rounded-full border-4 border-card object-cover sm:-mt-14 sm:size-28"
           />
           <div className="flex items-center gap-2 pt-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsModalOpen(true)}
+              className="h-10 rounded-full border-border px-4 text-xs font-semibold hover:bg-card hover:text-foreground flex items-center gap-1.5"
+            >
+              <Link className="size-3.5 text-primary" /> Integrate Profiles
+            </Button>
             <button
               aria-label="More options"
               className="flex size-10 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
