@@ -1,8 +1,55 @@
 import { supabase } from './supabase'
 import axios from './axios'
-import { posts as defaultPosts } from './data'
+import { posts as defaultPosts, Post } from './data'
+
+const LOCAL_POSTS_KEY = 'devconnect_local_posts'
+const LOCAL_COMMENTS_KEY = 'devconnect_post_comments'
+
+function getLocalPosts(): Post[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(LOCAL_POSTS_KEY)
+    return raw ? JSON.parse(raw) : []
+  } catch (e) {
+    return []
+  }
+}
+
+function saveLocalPost(post: Post) {
+  if (typeof window === 'undefined') return
+  try {
+    const existing = getLocalPosts()
+    const updated = [post, ...existing]
+    localStorage.setItem(LOCAL_POSTS_KEY, JSON.stringify(updated))
+  } catch (e) {}
+}
+
+export function getLocalComments(postId: string): any[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(LOCAL_COMMENTS_KEY)
+    const allComments = raw ? JSON.parse(raw) : {}
+    return allComments[postId] || []
+  } catch (e) {
+    return []
+  }
+}
+
+export function saveLocalComment(postId: string, comment: any) {
+  if (typeof window === 'undefined') return
+  try {
+    const raw = localStorage.getItem(LOCAL_COMMENTS_KEY)
+    const allComments = raw ? JSON.parse(raw) : {}
+    const postComments = allComments[postId] || []
+    allComments[postId] = [...postComments, comment]
+    localStorage.setItem(LOCAL_COMMENTS_KEY, JSON.stringify(allComments))
+  } catch (e) {}
+}
 
 export async function getPosts(page = 1, limit = 10) {
+  const localPosts = page === 1 ? getLocalPosts() : []
+  let remotePosts: Post[] = []
+
   try {
     const from = (page - 1) * limit
     const to = from + limit - 1
@@ -14,19 +61,20 @@ export async function getPosts(page = 1, limit = 10) {
       .range(from, to)
 
     if (!error && data && data.length > 0) {
-      return data.map((item: any) => ({
+      remotePosts = data.map((item: any) => ({
         id: item.id,
         author: {
           id: item.profiles?.id || item.author_id,
           name: item.profiles?.full_name || item.profiles?.username || 'Developer',
           username: item.profiles?.username || 'developer',
-          avatar: item.profiles?.avatar_url || '/avatars/dev-1.png',
+          avatar: item.profiles?.avatar_url || '',
           verified: true,
         },
         time: new Date(item.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
         content: item.content,
         code: item.code_snippet ? { code: item.code_snippet, language: item.language || 'typescript', filename: 'snippet.ts' } : undefined,
-        tags: [],
+        attachment: item.media_url ? { type: 'image', src: item.media_url, alt: 'Uploaded image' } : undefined,
+        tags: item.tags || [],
         likes: item.likes_count || 0,
         comments: item.comments_count || 0,
         reposts: 0,
@@ -34,19 +82,35 @@ export async function getPosts(page = 1, limit = 10) {
     }
   } catch (err) {}
 
-  // Fallback to Express backend
-  try {
-    const resp = await axios.get('/posts', { params: { page, limit } })
-    const resPosts = resp.data?.data?.posts ?? resp.data?.posts ?? (Array.isArray(resp.data) ? resp.data : [])
-    if (Array.isArray(resPosts) && resPosts.length > 0) {
-      return resPosts
-    }
-  } catch (err) {}
+  if (remotePosts.length === 0) {
+    try {
+      const resp = await axios.get('/posts', { params: { page, limit } })
+      const resPosts = resp.data?.data?.posts ?? resp.data?.posts ?? (Array.isArray(resp.data) ? resp.data : [])
+      if (Array.isArray(resPosts) && resPosts.length > 0) {
+        remotePosts = resPosts
+      }
+    } catch (err) {}
+  }
 
-  return defaultPosts
+  if (remotePosts.length === 0) {
+    remotePosts = defaultPosts
+  }
+
+  // Deduplicate and combine local + remote posts
+  const combined = [...localPosts, ...remotePosts]
+  const seen = new Set()
+  return combined.filter((p) => {
+    if (seen.has(p.id)) return false
+    seen.add(p.id)
+    return true
+  })
 }
 
 export async function getPost(id: string) {
+  const localList = getLocalPosts()
+  const localMatch = localList.find((p) => p.id === id)
+  if (localMatch) return localMatch
+
   try {
     const { data, error } = await supabase
       .from('posts')
@@ -60,7 +124,7 @@ export async function getPost(id: string) {
         author: {
           name: data.profiles?.full_name || data.profiles?.username || 'Developer',
           username: data.profiles?.username || 'developer',
-          avatar: data.profiles?.avatar_url || '/avatars/dev-1.png',
+          avatar: data.profiles?.avatar_url || '',
           verified: true,
         },
         time: new Date(data.created_at).toLocaleDateString(),
@@ -79,7 +143,12 @@ export async function getPost(id: string) {
   }
 }
 
-export async function createPost(payload: { content: string; code_snippet?: string; language?: string; tags?: string[] }) {
+export async function createPost(
+  payload: { content: string; code_snippet?: string; language?: string; tags?: string[]; mediaUrls?: string[] },
+  userOverride?: any
+) {
+  let createdPost: Post | null = null
+
   try {
     const { data: { user } } = await supabase.auth.getUser()
 
@@ -91,23 +160,25 @@ export async function createPost(payload: { content: string; code_snippet?: stri
           content: payload.content,
           code_snippet: payload.code_snippet || null,
           language: payload.language || null,
+          media_url: payload.mediaUrls?.[0] || null,
         })
         .select('*, profiles(*)')
         .single()
 
       if (!error && data) {
-        return {
+        createdPost = {
           id: data.id,
           author: {
             id: user.id,
-            name: data.profiles?.full_name || data.profiles?.username || user.email?.split('@')[0],
+            name: data.profiles?.full_name || data.profiles?.username || user.email?.split('@')[0] || 'Developer',
             username: data.profiles?.username || 'developer',
-            avatar: data.profiles?.avatar_url || '/avatars/dev-1.png',
+            avatar: data.profiles?.avatar_url || '',
             verified: true,
           },
           time: 'Just now',
           content: data.content,
           code: data.code_snippet ? { code: data.code_snippet, language: data.language || 'typescript', filename: 'snippet.ts' } : undefined,
+          attachment: payload.mediaUrls?.[0] ? { type: 'image', src: payload.mediaUrls[0], alt: 'Attached image' } : undefined,
           tags: payload.tags || [],
           likes: 0,
           comments: 0,
@@ -117,21 +188,41 @@ export async function createPost(payload: { content: string; code_snippet?: stri
     }
   } catch (err) {}
 
-  try {
-    const resp = await axios.post('/posts', payload)
-    return resp.data
-  } catch (err) {
-    return {
-      id: Date.now().toString(),
-      author: { name: 'Alex Rivera', username: 'alexrivera', avatar: '/avatars/dev-5.png', verified: true },
+  if (!createdPost) {
+    try {
+      const resp = await axios.post('/posts', payload)
+      if (resp.data?.id) createdPost = resp.data
+    } catch (err) {}
+  }
+
+  // Fallback to locally stored post with logged-in user profile or passed userOverride
+  if (!createdPost) {
+    const authorName = userOverride?.full_name || userOverride?.name || userOverride?.username || 'You'
+    const authorUsername = userOverride?.username || 'user'
+    const authorAvatar = userOverride?.avatar_url || userOverride?.avatar || ''
+
+    createdPost = {
+      id: `local_${Date.now()}`,
+      author: {
+        name: authorName,
+        username: authorUsername,
+        avatar: authorAvatar,
+        verified: true,
+      },
       time: 'Just now',
       content: payload.content,
+      attachment: payload.mediaUrls?.[0] ? { type: 'image', src: payload.mediaUrls[0], alt: 'Attached image' } : undefined,
       tags: payload.tags || [],
       likes: 0,
       comments: 0,
       reposts: 0,
     }
   }
+
+  // Save in local storage so it persists across refreshes
+  saveLocalPost(createdPost)
+
+  return createdPost
 }
 
 export async function toggleLikePost(postId: string) {

@@ -1,12 +1,13 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Code2, ImageIcon, FolderGit2, Smile, X, Loader2 } from 'lucide-react'
+import { Code2, ImageIcon, FolderGit2, X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/components/auth-provider'
 import { createPost } from '@/lib/postsService'
 import { storageService, BUCKETS } from '@/lib/storageService'
 import { useRouter } from 'next/navigation'
+import { UserAvatar } from '@/components/ui/user-avatar'
 
 export function PostComposer() {
   const auth = useAuth()
@@ -51,7 +52,7 @@ export function PostComposer() {
         tags: [],
         mediaUrls: attachedImage ? [attachedImage] : [],
       }
-      const post = await createPost(payload)
+      const post = await createPost(payload, auth.user)
       try {
         window.dispatchEvent(new CustomEvent('post:created', { detail: post }))
       } catch (e) {}
@@ -71,9 +72,10 @@ export function PostComposer() {
     <div className="sticky top-16 z-30 border-b border-border/70 bg-background/70 px-1 py-4 backdrop-blur-xl">
       <div className="rounded-3xl border border-border bg-card p-4">
         <div className="flex gap-3.5">
-          <img
-            src={auth.user?.avatar_url || auth.user?.avatar || '/avatars/dev-1.png'}
-            alt={auth.user?.name || auth.user?.username || 'User'}
+          <UserAvatar
+            src={auth.user?.avatar_url || auth.user?.avatar}
+            name={auth.user?.full_name || auth.user?.name}
+            username={auth.user?.username}
             className="size-11 shrink-0 rounded-full object-cover"
           />
           <div className="flex-1">

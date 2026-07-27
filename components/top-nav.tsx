@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Search, Bell, Mail, ChevronDown, Code2, LogOut, User } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
 import { Button } from '@/components/ui/button'
+import { UserAvatar } from '@/components/ui/user-avatar'
 
 export function TopNav() {
   const { user, logout } = useAuth()
@@ -20,8 +21,8 @@ export function TopNav() {
     }
   }
 
-  const avatarUrl = user?.avatar_url || user?.avatar || '/avatars/dev-1.png'
-  const displayName = user?.full_name || user?.username || user?.email || 'Developer'
+  const avatarUrl = user?.avatar_url || user?.avatar
+  const displayName = user?.full_name || user?.username || user?.name || user?.email || 'Developer'
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/70 backdrop-blur-xl">
@@ -76,9 +77,10 @@ export function TopNav() {
                 onClick={() => setMenuOpen((v) => !v)}
                 className="flex items-center gap-2 rounded-2xl border border-transparent py-1 pr-2 pl-1 transition-colors hover:bg-card"
               >
-                <img
+                <UserAvatar
                   src={avatarUrl}
-                  alt={displayName}
+                  name={displayName}
+                  username={user.username}
                   className="size-8 rounded-full object-cover"
                 />
                 <ChevronDown className="hidden size-4 text-muted-foreground sm:block" />
