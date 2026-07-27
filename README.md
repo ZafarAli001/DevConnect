@@ -13,7 +13,7 @@
 [![Supabase](https://img.shields.io/badge/Supabase-Realtime%20%2B%20Storage-3ecf8e?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](./LICENSE)
 
-[Live Demo](#) · [Documentation](./PROJECT_DOCUMENTATION.md) · [Report a Bug](https://github.com/ZafarAli001/DevConnect/issues) · [Request Feature](https://github.com/ZafarAli001/DevConnect/issues)
+[Live Demo](https://dev-connect-omega-lime.vercel.app/) · [Documentation](./PROJECT_DOCUMENTATION.md) · [Report a Bug](https://github.com/ZafarAli001/DevConnect/issues) · [Request Feature](https://github.com/ZafarAli001/DevConnect/issues)
 
 </div>
 
