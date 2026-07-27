@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import * as authService from '@/lib/authService'
 import { supabase } from '@/lib/supabase'
+import { initCrashLogger, logAuthEvent, logRender, logInfo } from '@/lib/crashLogger'
 
 type User = any
 
@@ -29,15 +30,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Track whether we are already fetching the user to prevent duplicate calls
   const isFetchingRef = useRef(false)
 
+  useEffect(() => {
+    initCrashLogger()
+  }, [])
+
+  useEffect(() => {
+    logRender('AuthProvider')
+  })
+
   const loadUser = useCallback(async () => {
     // Guard against concurrent calls
-    if (isFetchingRef.current) return
+    if (isFetchingRef.current) {
+      logInfo('AuthProvider:loadUser:skip', 'already fetching — guard active')
+      return
+    }
+    logInfo('AuthProvider:loadUser:start')
     isFetchingRef.current = true
     setLoading(true)
     try {
       const me = await authService.getCurrentUser()
+      logInfo('AuthProvider:loadUser:done', { userId: (me as any)?.id ?? null })
       setUser(me)
     } catch (e) {
+      logInfo('AuthProvider:loadUser:error', String(e))
       setUser(null)
     } finally {
       setLoading(false)
@@ -50,12 +65,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loadUser()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Log every raw auth event so the crash log shows the exact sequence
+      logAuthEvent(event, !!session?.user, session?.user?.id)
+
       // Only react to explicit sign-in / sign-out events.
       // Ignoring TOKEN_REFRESHED and INITIAL_SESSION prevents the
       // infinite loop caused by autoRefreshToken + supabase.auth.getUser()
       // triggering yet another TOKEN_REFRESHED event.
       if (event === 'SIGNED_IN') {
-        // Use the session data directly to avoid an extra network round-trip
+        // Use the session data directly to avoid an extra network round-trip.
+        // IMPORTANT: Do NOT call loadUser() here when session?.user is absent.
+        // loadUser() calls supabase.auth.getUser(), which re-emits SIGNED_IN,
+        // creating an infinite loop that pegs CPU/RAM at 100% and crashes the app.
+        // The initial loadUser() call above handles the first-load case.
         if (session?.user) {
           setUser((prev: any) => {
             // If we already have user data, don't re-fetch unnecessarily
@@ -63,9 +85,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return session.user
           })
           setLoading(false)
-        } else {
-          loadUser()
         }
+        // No else — if session?.user is absent on SIGNED_IN, we wait for a
+        // subsequent event with a valid session rather than triggering getUser().
       } else if (event === 'SIGNED_OUT') {
         setUser(null)
         setLoading(false)

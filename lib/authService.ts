@@ -1,6 +1,29 @@
+/**
+ * @file authService.ts
+ * @description Authentication service for DevConnect.
+ *
+ * Provides all authentication operations (register, login, logout, session
+ * management) using a Supabase-first strategy with an Express.js fallback.
+ *
+ * ## Strategy
+ * Each function attempts Supabase Auth first. If Supabase is unavailable or
+ * returns an error, the function falls back to the Express REST API at
+ * `NEXT_PUBLIC_API_BASE_URL`. This ensures the app functions in environments
+ * that use either backend.
+ *
+ * ## Session Cache
+ * `getCurrentUser` uses a 30-second in-memory cache (`_cachedUser`) to prevent
+ * redundant network requests during rapid re-renders. Call `clearUserCache()`
+ * on logout to invalidate it immediately.
+ */
+
 import { supabase } from './supabase'
 import axios from './axios'
 
+/**
+ * Represents the authenticated user object exposed throughout the application.
+ * Extended with profile fields from the `profiles` table beyond Supabase's base auth.user.
+ */
 export type AuthUser = {
   id: string
   email?: string
@@ -10,6 +33,20 @@ export type AuthUser = {
   bio?: string
 }
 
+/**
+ * Registers a new user account.
+ *
+ * 1. Creates the Supabase Auth user via `supabase.auth.signUp`.
+ * 2. Upserts a matching row in `public.profiles` with `username` and `full_name`.
+ * 3. Falls back to `POST /auth/register` on the Express API if Supabase fails.
+ *
+ * @param email    - The user's email address.
+ * @param password - The user's chosen password (min 6 chars enforced by Supabase).
+ * @param username - Unique username (stored in `profiles.username`).
+ * @param fullName - Optional display name. Defaults to `username` if omitted.
+ * @returns        An object containing `{ user, session }` on success.
+ * @throws         An error with a human-readable message if both backends fail.
+ */
 export async function register(email: string, password: string, username: string, fullName?: string) {
   // 1. Primary: Supabase Auth
   try {
@@ -26,7 +63,7 @@ export async function register(email: string, password: string, username: string
     if (error) throw error
 
     if (data.user) {
-      // Ensure public profile exists
+      // Ensure public profile exists — upsert is safe if a trigger already created the row
       await supabase.from('profiles').upsert({
         id: data.user.id,
         username,
@@ -46,6 +83,19 @@ export async function register(email: string, password: string, username: string
   }
 }
 
+/**
+ * Authenticates an existing user with email and password.
+ *
+ * 1. Signs in via Supabase Auth and fetches the extended profile from `public.profiles`.
+ * 2. Returns a merged user object: Supabase auth fields + profile fields (avatar, bio, etc.).
+ * 3. Falls back to `POST /auth/login` on the Express API, storing the returned JWT in
+ *    `localStorage` for subsequent Axios requests.
+ *
+ * @param email    - The user's registered email address.
+ * @param password - The user's password.
+ * @returns        An object containing `{ user, session }` on success.
+ * @throws         An error with a human-readable message if both backends fail.
+ */
 export async function login(email: string, password: string) {
   // 1. Primary: Supabase Auth
   try {
@@ -76,6 +126,7 @@ export async function login(email: string, password: string) {
     try {
       const resp = await axios.post('/auth/login', { email, password })
       const data = resp.data
+      // Store the JWT so the Axios interceptor can attach it to future requests
       if (typeof window !== 'undefined' && data?.accessToken) {
         localStorage.setItem('accessToken', data.accessToken)
       }
@@ -86,6 +137,15 @@ export async function login(email: string, password: string) {
   }
 }
 
+/**
+ * Signs out the current user from all backends.
+ *
+ * Attempts all three cleanup operations independently so that one failure
+ * does not block the others:
+ * 1. Supabase Auth sign-out (revokes server-side session)
+ * 2. Express API logout (clears the HTTP-only refresh cookie)
+ * 3. `localStorage` cleanup (removes the stored access token)
+ */
 export async function logout() {
   try {
     await supabase.auth.signOut()
@@ -100,12 +160,34 @@ export async function logout() {
   } catch (e) {}
 }
 
-// Simple in-memory cache for getCurrentUser — prevents multiple calls
-// within a short window from all hitting the network simultaneously.
+// ─── Session Cache ────────────────────────────────────────────────────────────
+
+/**
+ * In-memory cache for the currently authenticated user.
+ * Prevents multiple concurrent callers (e.g., multiple components mounting at
+ * the same time) from all hitting the network in parallel.
+ */
 let _cachedUser: any = null
 let _cacheExpiry = 0
-const CACHE_TTL_MS = 30_000 // 30 seconds
+/** Cache time-to-live: 30 seconds. Balances freshness vs. network overhead. */
+const CACHE_TTL_MS = 30_000
 
+/**
+ * Returns the currently authenticated user, merged with their `profiles` row.
+ *
+ * Result is cached for 30 seconds to prevent redundant network round-trips
+ * during rapid component re-renders (e.g., AuthProvider + page + child all
+ * mounting simultaneously).
+ *
+ * Resolution order:
+ * 1. In-memory cache (if not expired)
+ * 2. `supabase.auth.getUser()` + `profiles` table lookup
+ * 3. Express `GET /auth/me` (only if an `accessToken` exists in localStorage
+ *    — avoids a guaranteed-to-fail request when no session is present)
+ * 4. Returns `null` if unauthenticated or all sources fail
+ *
+ * @returns The authenticated user object, or `null` if not logged in.
+ */
 export async function getCurrentUser() {
   const now = Date.now()
   if (_cachedUser !== null && now < _cacheExpiry) {
@@ -155,12 +237,27 @@ export async function getCurrentUser() {
   return null
 }
 
-// Call this when the user logs out so the cache is invalidated
+/**
+ * Invalidates the `getCurrentUser` in-memory cache.
+ *
+ * Must be called after logout so that subsequent calls to `getCurrentUser`
+ * perform a fresh network request rather than returning a stale user object.
+ */
 export function clearUserCache() {
   _cachedUser = null
   _cacheExpiry = 0
 }
 
+/**
+ * Attempts to obtain a fresh access token.
+ *
+ * 1. Tries the Supabase session (returns the existing access token if valid).
+ * 2. Falls back to `POST /auth/refresh` on the Express API (which reads an
+ *    HTTP-only refresh cookie). Stores the new token in `localStorage` on success.
+ * 3. Returns `null` if no valid session can be obtained (user must re-login).
+ *
+ * @returns The access token string, or `null` on failure.
+ */
 export async function refreshToken(): Promise<string | null> {
   try {
     const { data: { session } } = await supabase.auth.getSession()
@@ -173,6 +270,7 @@ export async function refreshToken(): Promise<string | null> {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
+      // Fail fast if the backend is unavailable — don't block the UI
       signal: AbortSignal.timeout(5000),
     })
     if (!r.ok) return null
